@@ -35,6 +35,59 @@ const Form = ({
     },
   });
 
+  // Дозволяємо тільки цифри та знак +
+  const handlePhoneBeforeInput = (e) => {
+    if (e.data && !/^[0-9+]$/.test(e.data)) {
+      e.preventDefault();
+    }
+  };
+
+  // Фільтрація вставленого тексту
+  const handlePhonePaste = (e) => {
+    e.preventDefault();
+
+    const pastedText = e.clipboardData.getData("text").replace(/[^0-9+]/g, "");
+
+    const input = e.currentTarget;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+
+    const newValue =
+      input.value.slice(0, start) + pastedText + input.value.slice(end);
+
+    const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+
+    nativeInputValueSetter.call(input, newValue);
+
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  // Захист від перетягування тексту
+  const handlePhoneDrop = (e) => {
+    e.preventDefault();
+
+    const droppedText = e.dataTransfer.getData("text").replace(/[^0-9+]/g, "");
+
+    const input = e.currentTarget;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+
+    const newValue =
+      input.value.slice(0, start) + droppedText + input.value.slice(end);
+
+    const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+
+    nativeInputValueSetter.call(input, newValue);
+
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
   useEffect(() => {
     const input = phoneInputRef.current;
     if (!input) return;
@@ -42,57 +95,61 @@ const Form = ({
     let mask = null;
 
     const handleInput = () => {
-      if (mask) {
-        if (!mask.unmaskedValue) {
-          mask.destroy();
-          mask = null;
+      // Якщо маска вже активована — не вимикаємо її
+      if (mask) return;
 
-          input.value = "";
+      const rawValue = input.value;
+      const digits = rawValue.replace(/\D/g, "");
 
-          setValue("phone", "", {
-            shouldValidate: true,
-            shouldDirty: true,
-          });
-        }
+      let phoneDigits = null;
 
-        return;
+      // Початок з 0
+      if (digits.startsWith("0")) {
+        phoneDigits = digits;
       }
 
-      const digits = input.value.replace(/\D/g, "");
+      // Початок з +38
+      else if (rawValue.startsWith("+38")) {
+        phoneDigits = digits.slice(2);
+      }
 
-      if (digits.length && (digits[0] === "0" || digits[0] === "3")) {
-        const firstDigit = digits[0];
+      // Початок з 38
+      else if (digits.startsWith("38")) {
+        phoneDigits = digits.slice(2);
+      }
 
-        mask = IMask(input, {
-          mask: "+38 (000) 000-00-00",
-          lazy: false,
-        });
+      if (phoneDigits === null) return;
 
-        mask.on("accept", () => {
-          setValue("phone", mask.value, {
-            shouldValidate: true,
-            shouldDirty: true,
-          });
-        });
+      // Активуємо маску
+      mask = IMask(input, {
+        mask: "+38 (000) 000-00-00",
+        lazy: false,
+      });
 
-        mask.value = `+38 (${firstDigit}`;
-
+      mask.on("accept", () => {
         setValue("phone", mask.value, {
           shouldValidate: true,
           shouldDirty: true,
         });
+      });
 
-        requestAnimationFrame(() => {
-          input.setSelectionRange(6, 6);
-        });
-      }
+      // Підставляємо введені цифри після +38
+      mask.value = `+38 (${phoneDigits}`;
+
+      setValue("phone", mask.value, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
     };
 
     input.addEventListener("input", handleInput);
 
     return () => {
       input.removeEventListener("input", handleInput);
-      if (mask) mask.destroy();
+
+      if (mask) {
+        mask.destroy();
+      }
     };
   }, [setValue]);
 
@@ -229,6 +286,11 @@ const Form = ({
                 <input
                   {...field}
                   type={item.type === "phone" ? "tel" : "text"}
+                  onBeforeInput={
+                    item.type === "phone" ? handlePhoneBeforeInput : undefined
+                  }
+                  onPaste={item.type === "phone" ? handlePhonePaste : undefined}
+                  onDrop={item.type === "phone" ? handlePhoneDrop : undefined}
                   autoComplete="off"
                   className={styles.input}
                   placeholder=" "
